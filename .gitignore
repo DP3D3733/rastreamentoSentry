@@ -1,5 +1,6 @@
 # Node
 node_modules/
+node
 
 # SQLite
 *.db
@@ -26,3 +27,6 @@ Thumbs.db
 
 # VS Code
 .vscode/
+
+# G drive
+.tmp.drive*

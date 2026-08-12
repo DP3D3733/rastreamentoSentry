@@ -3,6 +3,15 @@ const axios = require("axios");
 const { CookieJar } = require("tough-cookie");
 const { wrapper } = require("axios-cookiejar-support");
 const FormData = require("form-data");
+const dotenv = require("dotenv");
+const path = require("path");
+const fs = require("fs");
+const archiver = require("archiver");
+
+dotenv.config({
+    path: path.join(__dirname, ".env")
+});
+
 const {
     db,
     salvarPosicao,
@@ -13,7 +22,11 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json());
-app.use(express.static("public"));
+app.use(
+    express.static(
+        path.join(__dirname, "public")
+    )
+);
 
 const jar = new CookieJar();
 
@@ -35,7 +48,6 @@ const sentry = wrapper(
    ========================================================= */
 
 async function loginSentry() {
-
     const username = process.env.SENTRY_USERNAME;
     const password = process.env.SENTRY_PASSWORD;
 
@@ -93,7 +105,7 @@ function processarGuarnicao(guarnicao) {
         return;
     }
 
-   
+
 
     salvarPosicao(guarnicao);
 }
@@ -144,92 +156,212 @@ function processarEventoSSE(texto) {
 /* =========================================================
    SSE /keeper/gis
    ========================================================= */
+let reconectandoGIS = false;
+let loginEmAndamento = false;
+
+async function garantirLoginSentry() {
+
+    if (loginEmAndamento) {
+        return;
+    }
+
+    loginEmAndamento = true;
+
+    try {
+
+        await loginSentry();
+
+    } finally {
+
+        loginEmAndamento = false;
+
+    }
+}
+
 
 async function conectarGIS() {
 
-    console.log("Conectando ao /keeper/gis...");
-
-    const resposta = await sentry.get(
-        "/keeper/gis",
-        {
-            responseType: "stream",
-            headers: {
-                "Accept": "text/event-stream",
-                "Cache-Control": "no-cache",
-                "Pragma": "no-cache"
-            }
-        }
-    );
-
     console.log(
-        "GIS conectado:",
-        resposta.status
+        "Conectando ao /keeper/gis..."
     );
 
-    let buffer = "";
+    try {
 
-    resposta.data.on("data", chunk => {
+        const resposta = await sentry.get(
+            "/keeper/gis",
+            {
+                responseType: "stream",
 
-        buffer += chunk.toString();
-
-        /*
-         * SSE separa eventos por linha em branco.
-         */
-        const eventos = buffer.split(/\r?\n\r?\n/);
-
-        /*
-         * Mantém o último pedaço no buffer,
-         * pois pode estar incompleto.
-         */
-        buffer = eventos.pop();
-
-        for (const evento of eventos) {
-
-            const linhas = evento.split(/\r?\n/);
-
-            const linhasData = linhas
-                .filter(linha => linha.startsWith("data:"))
-                .map(linha => linha.substring(5).trim());
-
-            if (linhasData.length === 0) {
-                continue;
+                headers: {
+                    "Accept": "text/event-stream",
+                    "Cache-Control": "no-cache",
+                    "Pragma": "no-cache"
+                }
             }
-
-            const conteudo = linhasData.join("\n");
-
-            processarEventoSSE(conteudo);
-        }
-    });
-
-    resposta.data.on("end", () => {
-
-        console.log(
-            "Conexão GIS encerrada."
         );
 
-        /*
-         * Reconecta depois de alguns segundos.
-         */
-        setTimeout(() => {
+        console.log(
+            "GIS conectado:",
+            resposta.status
+        );
 
-            conectarGIS().catch(erro => {
-                console.error(
-                    "Erro ao reconectar GIS:",
-                    erro.message
+        let buffer = "";
+
+        resposta.data.on("data", chunk => {
+
+            buffer += chunk.toString();
+
+            const eventos =
+                buffer.split(/\r?\n\r?\n/);
+
+            buffer = eventos.pop();
+
+            for (const evento of eventos) {
+
+                const linhas =
+                    evento.split(/\r?\n/);
+
+                const linhasData =
+                    linhas
+                        .filter(linha =>
+                            linha.startsWith("data:")
+                        )
+                        .map(linha =>
+                            linha.substring(5).trim()
+                        );
+
+                if (
+                    linhasData.length === 0
+                ) {
+                    continue;
+                }
+
+                const conteudo =
+                    linhasData.join("\n");
+
+                processarEventoSSE(
+                    conteudo
                 );
-            });
 
-        }, 5000);
-    });
+            }
 
-    resposta.data.on("error", erro => {
+        });
+
+        resposta.data.on("end", () => {
+
+            console.log(
+                "Conexão GIS encerrada."
+            );
+
+            reconectarGIS();
+
+        });
+
+        resposta.data.on("aborted", () => {
+
+            console.log(
+                "Stream GIS abortado."
+            );
+
+            reconectarGIS();
+
+        });
+
+        resposta.data.on("error", erro => {
+
+            console.error(
+                "Erro no stream GIS:",
+                erro.message
+            );
+
+            reconectarGIS();
+
+        });
+
+    } catch (erro) {
+
+        const status =
+            erro.response?.status;
 
         console.error(
-            "Erro no stream GIS:",
+            "Erro ao conectar GIS:",
+            status || erro.code,
             erro.message
         );
 
-    });
+        if (
+            status === 401 ||
+            status === 403
+        ) {
+
+            console.log(
+                "Sessão Sentry inválida. Fazendo novo login..."
+            );
+
+            try {
+
+                await garantirLoginSentry();
+
+                console.log(
+                    "Login renovado. Reconectando GIS..."
+                );
+
+                await conectarGIS();
+
+                return;
+
+            } catch (loginErro) {
+
+                console.error(
+                    "Erro ao renovar sessão:",
+                    loginErro.message
+                );
+
+            }
+
+        }
+
+        reconectarGIS();
+
+    }
+
+}
+
+
+
+function reconectarGIS() {
+
+    if (reconectandoGIS) {
+        return;
+    }
+
+    reconectandoGIS = true;
+
+    console.log("Reconectando GIS em 5 segundos...");
+
+    setTimeout(async () => {
+
+        try {
+
+            await conectarGIS();
+
+        } catch (erro) {
+
+            console.error(
+                "Erro ao reconectar GIS:",
+                erro.message
+            );
+
+            reconectandoGIS = false;
+
+            reconectarGIS();
+
+            return;
+        }
+
+        reconectandoGIS = false;
+
+    }, 5000);
 }
 
 
@@ -253,6 +385,285 @@ async function iniciar() {
             erro.response?.data || erro.message
         );
     }
+}
+
+/* =========================================================
+   BACKUP
+   ========================================================= */
+
+const BACKUP_INTERVAL_HOURS =
+    Number(process.env.BACKUP_INTERVAL_HOURS) || 6;
+
+const BACKUP_MAX_FILES =
+    Number(process.env.BACKUP_MAX_FILES) || 10;
+
+const BACKUP_PATH =
+    process.env.BACKUP_PATH ||
+    path.join(__dirname, "backup");
+
+
+async function realizarBackup() {
+
+    const inicio = Date.now();
+
+    let arquivoDbTemporario = null;
+    let arquivoZip = null;
+
+    try {
+
+        fs.mkdirSync(BACKUP_PATH, {
+            recursive: true
+        });
+
+        const agora = new Date();
+
+        const timestamp =
+            `${agora.getFullYear()}-` +
+            `${String(agora.getMonth() + 1).padStart(2, "0")}-` +
+            `${String(agora.getDate()).padStart(2, "0")}_` +
+            `${String(agora.getHours()).padStart(2, "0")}-` +
+            `${String(agora.getMinutes()).padStart(2, "0")}-` +
+            `${String(agora.getSeconds()).padStart(2, "0")}`;
+
+        arquivoDbTemporario = path.join(
+            BACKUP_PATH,
+            `rastreamento_${timestamp}.db`
+        );
+
+        arquivoZip = path.join(
+            BACKUP_PATH,
+            `rastreamento_${timestamp}.zip`
+        );
+
+        console.log(
+            `Iniciando backup: ${arquivoZip}`
+        );
+
+        // =====================================================
+        // 1. Faz backup consistente do SQLite
+        // =====================================================
+
+        await db.backup(arquivoDbTemporario);
+
+        console.log(
+            "Banco SQLite copiado."
+        );
+
+        // =====================================================
+        // 2. Compacta o banco
+        // =====================================================
+
+        await new Promise((resolve, reject) => {
+
+            const output = fs.createWriteStream(
+                arquivoZip
+            );
+
+            const archive = archiver("zip", {
+                zlib: {
+                    level: 9
+                }
+            });
+
+            output.on("close", () => {
+
+                console.log(
+                    `ZIP criado: ${archive.pointer()} bytes`
+                );
+
+                resolve();
+
+            });
+
+            output.on("error", reject);
+
+            archive.on("error", reject);
+
+            archive.pipe(output);
+
+            archive.file(
+                arquivoDbTemporario,
+                {
+                    name: "rastreamento.db"
+                }
+            );
+
+            archive.finalize();
+
+        });
+
+        // =====================================================
+        // 3. Remove o .db temporário
+        // =====================================================
+
+        if (fs.existsSync(arquivoDbTemporario)) {
+
+            fs.unlinkSync(
+                arquivoDbTemporario
+            );
+
+        }
+
+        // =====================================================
+        // 4. Remove backups antigos
+        // =====================================================
+
+        limparBackupsAntigos();
+
+        const tamanho =
+            fs.statSync(arquivoZip).size;
+
+        const tempo =
+            Date.now() - inicio;
+
+        console.log(
+            `Backup concluído em ${tempo} ms`
+        );
+
+        console.log(
+            `Arquivo: ${arquivoZip}`
+        );
+
+        console.log(
+            `Tamanho: ${(tamanho / 1024 / 1024).toFixed(2)} MB`
+        );
+
+        return arquivoZip;
+
+    } catch (erro) {
+
+        console.error(
+            "Erro durante backup:",
+            erro
+        );
+
+        // Remove arquivos incompletos
+
+        if (
+            arquivoDbTemporario &&
+            fs.existsSync(arquivoDbTemporario)
+        ) {
+            fs.unlinkSync(
+                arquivoDbTemporario
+            );
+        }
+
+        if (
+            arquivoZip &&
+            fs.existsSync(arquivoZip)
+        ) {
+            fs.unlinkSync(
+                arquivoZip
+            );
+        }
+
+        throw erro;
+    }
+}
+
+function limparBackupsAntigos() {
+
+    const arquivos = fs.readdirSync(
+        BACKUP_PATH
+    )
+        .filter(nome =>
+            /^rastreamento_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.zip$/
+                .test(nome)
+        )
+        .map(nome => {
+
+            const caminho = path.join(
+                BACKUP_PATH,
+                nome
+            );
+
+            return {
+                nome,
+                caminho,
+                data: fs.statSync(caminho).mtimeMs
+            };
+
+        })
+        .sort((a, b) =>
+            b.data - a.data
+        );
+
+    const antigos =
+        arquivos.slice(
+            BACKUP_MAX_FILES
+        );
+
+    for (const arquivo of antigos) {
+
+        try {
+
+            fs.unlinkSync(
+                arquivo.caminho
+            );
+
+            console.log(
+                `Backup antigo removido: ${arquivo.nome}`
+            );
+
+        } catch (erro) {
+
+            console.error(
+                `Erro ao remover ${arquivo.nome}:`,
+                erro.message
+            );
+
+        }
+
+    }
+}
+
+let intervaloBackup = null;
+
+
+async function iniciarBackupAutomatico() {
+
+    try {
+
+        await realizarBackup();
+
+    } catch (erro) {
+
+        console.error(
+            "Erro no backup inicial:",
+            erro.message
+        );
+
+    }
+
+    const intervaloMs =
+        BACKUP_INTERVAL_HOURS *
+        60 *
+        60 *
+        1000;
+
+    intervaloBackup = setInterval(
+        async () => {
+
+            try {
+
+                await realizarBackup();
+
+            } catch (erro) {
+
+                console.error(
+                    "Falha no backup automático:",
+                    erro.message
+                );
+
+            }
+
+        },
+        intervaloMs
+    );
+
+    console.log(
+        `Backup automático: a cada ${BACKUP_INTERVAL_HOURS} hora(s).`
+    );
 }
 
 
@@ -296,7 +707,7 @@ app.get("/api/rastro", (req, res) => {
             garrisonName.trim(),
             inicio,
             fim,
-            
+
         );
 
         res.json({
@@ -422,12 +833,127 @@ app.get("/api/diagnostico/memoria", (req, res) => {
     }
 });
 
+app.get("/api/backups", (req, res) => {
+
+    try {
+
+        if (!fs.existsSync(BACKUP_PATH)) {
+
+            return res.json([]);
+
+        }
+
+        const backups = fs.readdirSync(
+            BACKUP_PATH
+        )
+            .filter(nome =>
+                nome.endsWith(".zip")
+            )
+            .map(nome => {
+
+                const caminho = path.join(
+                    BACKUP_PATH,
+                    nome
+                );
+
+                const stat =
+                    fs.statSync(caminho);
+
+                return {
+                    nome,
+                    tamanhoBytes: stat.size,
+                    tamanhoMB:
+                        Number(
+                            (
+                                stat.size /
+                                1024 /
+                                1024
+                            ).toFixed(2)
+                        ),
+                    data:
+                        stat.mtime
+                };
+
+            })
+            .sort(
+                (a, b) =>
+                    new Date(b.data) -
+                    new Date(a.data)
+            );
+
+        res.json(backups);
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao listar backups:",
+            erro
+        );
+
+        res.status(500).json({
+            erro: erro.message
+        });
+
+    }
+
+});
+
+app.get("/api/backups/download/:arquivo", (req, res) => {
+
+    try {
+
+        const nomeArquivo =
+            path.basename(
+                req.params.arquivo
+            );
+
+        if (!nomeArquivo.endsWith(".zip")) {
+
+            return res.status(400).json({
+                erro: "Arquivo inválido."
+            });
+
+        }
+
+        const caminho =
+            path.join(
+                BACKUP_PATH,
+                nomeArquivo
+            );
+
+        if (!fs.existsSync(caminho)) {
+
+            return res.status(404).json({
+                erro: "Backup não encontrado."
+            });
+
+        }
+
+        res.download(
+            caminho,
+            nomeArquivo
+        );
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao baixar backup:",
+            erro
+        );
+
+        res.status(500).json({
+            erro: erro.message
+        });
+
+    }
+
+});
 
 /* =========================================================
    SERVIDOR
    ========================================================= */
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
 
     console.log("=================================");
     console.log("Servidor de rastreamento iniciado");
@@ -435,4 +961,6 @@ app.listen(PORT, () => {
     console.log("=================================");
 
     iniciar();
+
+    await iniciarBackupAutomatico();
 });
