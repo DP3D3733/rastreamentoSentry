@@ -13,8 +13,6 @@ const caminhoBanco = path.join(
 
 const db = new Database(caminhoBanco);
 
-console.log("Banco SQLite:", caminhoBanco);
-
 db.pragma("journal_mode = WAL");
 
 db.exec(`
@@ -310,11 +308,21 @@ const consultarRastroStmt = db.prepare(`
     WHERE garrison_name LIKE ?
       AND data_hora >= ?
       AND data_hora <= ?
+      AND longitude BETWEEN ? AND ?
+      AND latitude BETWEEN ? AND ?
     ORDER BY data_hora ASC
 `);
 
 
-function consultarRastro(garrisonName, inicio, fim) {
+function consultarRastro(
+    garrisonName,
+    inicio,
+    fim,
+    norte,
+    sul,
+    leste,
+    oeste
+) {
 
     const campos = `
         SELECT
@@ -339,13 +347,19 @@ function consultarRastro(garrisonName, inicio, fim) {
             WHERE garrison_name LIKE ?
               AND data_hora >= ?
               AND data_hora <= ?
+              AND latitude BETWEEN ? AND ?
+              AND longitude BETWEEN ? AND ?
             ORDER BY data_hora ASC
         `);
 
         return stmt.all(
             `${garrisonName}%`,
             inicio,
-            fim
+            fim,
+            sul,
+            norte,
+            oeste,
+            leste
         );
     }
 
@@ -353,12 +367,21 @@ function consultarRastro(garrisonName, inicio, fim) {
         ${campos}
         WHERE data_hora >= ?
           AND data_hora <= ?
+          AND latitude BETWEEN ? AND ?
+          AND longitude BETWEEN ? AND ?
         ORDER BY data_hora ASC
     `);
-
+    console.log(sul,
+        norte,
+        oeste,
+        leste);
     return stmt.all(
         inicio,
-        fim
+        fim,
+        sul,
+        norte,
+        oeste,
+        leste
     );
 }
 

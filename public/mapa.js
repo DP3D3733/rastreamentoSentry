@@ -3,12 +3,53 @@ const map = L.map("map").setView(
     12
 );
 
-map.on("click", function () {
+let pontos;
+
+map.on("click", function (e) {
 
     limparHorariosDoRastro();
 
     rastroSelecionado = null;
 
+});
+
+const drawnItems = new L.FeatureGroup();
+map.addLayer(drawnItems);
+
+const drawControl = new L.Control.Draw({
+    draw: {
+        polygon: false,
+        polyline: false,
+        circle: false,
+        marker: false,
+        circlemarker: false,
+        rectangle: true
+    },
+    edit: {
+        featureGroup: drawnItems
+    }
+});
+
+map.addControl(drawControl);
+
+map.on(L.Draw.Event.CREATED, function (event) {
+    const layer = event.layer;
+
+    drawnItems.addLayer(layer);
+
+    const bounds = layer.getBounds();
+
+    const coordenadas = {
+        norte: bounds.getNorth(),
+        sul: bounds.getSouth(),
+        leste: bounds.getEast(),
+        oeste: bounds.getWest()
+    };
+
+    document.getElementById('norte').value = coordenadas.norte;
+    document.getElementById('sul').value = coordenadas.sul;
+    document.getElementById('leste').value = coordenadas.leste;
+    document.getElementById('oeste').value = coordenadas.oeste;
 });
 
 L.tileLayer(
@@ -45,6 +86,26 @@ async function consultarRastro() {
             .getElementById("fim")
             .value;
 
+    const norte =
+        document
+            .getElementById("norte")
+            .value;
+
+    const sul =
+        document
+            .getElementById("sul")
+            .value;
+
+    const leste =
+        document
+            .getElementById("leste")
+            .value;
+
+    const oeste =
+        document
+            .getElementById("oeste")
+            .value;
+
     const resultado =
         document.getElementById("resultado");
 
@@ -65,7 +126,11 @@ async function consultarRastro() {
     const params = new URLSearchParams({
         garrisonName,
         inicio,
-        fim
+        fim,
+        norte,
+        sul,
+        leste,
+        oeste
     });
 
 
@@ -87,15 +152,10 @@ async function consultarRastro() {
         const dados =
             await resposta.json();
 
+        pontos = dados.pontos;
 
         desenharRastro(
             dados.pontos
-        );
-        console.log("Pontos recebidos:", dados.pontos);
-
-        console.log(
-            "Pontos com atividade:",
-            dados.pontos.filter(p => Number(p.activity) === 1)
         );
         const atividades =
             detectarAtividades(
@@ -117,6 +177,32 @@ async function consultarRastro() {
 
         resultado.textContent =
             "Erro ao consultar o rastro.";
+    }
+}
+
+async function gerarRelatorio() {
+
+    resultado.textContent = "Consultando...";
+
+    try {
+        const resposta = await fetch("/api/relatoriopassagens", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ pontos })
+        });
+
+        if (!resposta.ok) {
+            throw new Error(`HTTP ${resposta.status}`);
+        }
+
+        const dados = await resposta.json();
+        gerarRelatorioImprimivel(dados);
+
+    } catch (erro) {
+        console.error(erro);
+        resultado.textContent = "Erro ao consultar o rastro.";
     }
 }
 
@@ -822,10 +908,142 @@ function mostrarHorariosDoRastro(pontos) {
     });
 }
 
+function gerarRelatorioImprimivel(dados) {
+    const relatorio = dados.relatorio || [];
+
+    // Formatação de data e hora
+    const formatarDataHora = (isoString) => {
+        return new Date(isoString).toLocaleString('pt-BR');
+    };
+
+    // 1. FILTRAGEM: Mantém apenas os registros onde ocorreu mudança de rua
+    const ultimasRuasPorGuarnicao = {};
+
+    const relatorioFiltrado = relatorio.filter(item => {
+        const ruaAnterior = ultimasRuasPorGuarnicao[item.guarnicao];
+
+        // Se a guarnição mudou de rua (ou é a primeira vez que ela aparece no relatório)
+        if (ruaAnterior !== item.rua) {
+            ultimasRuasPorGuarnicao[item.guarnicao] = item.rua; // Atualiza a última rua registrada
+            return true; // Mantém o registro
+        }
+
+        return false; // Ignora se for a mesma rua consecutiva da mesma guarnição
+    });
+
+    // Cálculo de indicadores baseados no relatório filtrado
+    const totalRegistros = relatorioFiltrado.length;
+    const guarnicoesUnicas = new Set(relatorioFiltrado.map(item => item.guarnicao)).size;
+    const ruasUnicas = new Set(relatorioFiltrado.map(item => item.rua)).size;
+
+    // Montagem do HTML do relatório
+    const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+      <meta charset="UTF-8">
+      <title>Relatório de Troca de Vias por Guarnição</title>
+      <style>
+        * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+        body { margin: 20px; color: #222; }
+        
+        /* Cabeçalho */
+        .header { text-align: center; margin-bottom: 24px; border-bottom: 2px solid #333; padding-bottom: 12px; }
+        .header h1 { margin: 0 0 6px 0; font-size: 20px; text-transform: uppercase; }
+        .header .subtext { font-size: 12px; color: #555; }
+
+        /* Cards informativos */
+        .summary-grid { display: flex; gap: 12px; margin-bottom: 20px; }
+        .card { flex: 1; border: 1px solid #ccc; padding: 10px; border-radius: 4px; text-align: center; }
+        .card .title { font-size: 11px; text-transform: uppercase; color: #666; font-weight: bold; }
+        .card .value { font-size: 20px; font-weight: bold; margin-top: 4px; color: #111; }
+
+        /* Tabela */
+        table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+        th, td { border: 1px solid #b0b0b0; padding: 6px 8px; text-align: left; }
+        th { background-color: #f0f0f0; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+
+        /* Configuração de Impressão / PDF */
+        @media print {
+          .no-print { display: none !important; }
+          body { margin: 0; }
+          table { page-break-inside: auto; }
+          tr { page-break-inside: avoid; page-break-after: auto; }
+          @page { size: A4 portrait; margin: 1.5cm; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="no-print" style="text-align: right; margin-bottom: 16px;">
+        <button onclick="window.print()" style="padding: 8px 16px; font-size: 14px; cursor: pointer; background: #0066cc; color: #fff; border: none; border-radius: 4px;">
+          🖨️ Imprimir / Salvar PDF
+        </button>
+      </div>
+
+      <div class="header">
+        <h1>Relatório de Mudança de Vias por Guarnição</h1>
+        <div class="subtext">Emissão: ${new Date().toLocaleString('pt-BR')}</div>
+      </div>
+
+      <div class="summary-grid">
+        <div class="card">
+          <div class="title">Trocas de Via Registradas</div>
+          <div class="value">${totalRegistros}</div>
+        </div>
+        <div class="card">
+          <div class="title">Guarnições Ativas</div>
+          <div class="value">${guarnicoesUnicas}</div>
+        </div>
+        <div class="card">
+          <div class="title">Vias Distintas Percorridas</div>
+          <div class="value">${ruasUnicas}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 40px;">#</th>
+            <th style="width: 140px;">Horário da Mudança</th>
+            <th>Guarnição / Veículo</th>
+            <th>Nova Via / Logradouro</th>
+            <th style="width: 160px;">Coordenadas</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${relatorioFiltrado.map((item, index) => `
+            <tr>
+              <td>${index + 1}</td>
+              <td>${formatarDataHora(item.horarioEntrada)}</td>
+              <td><strong>${item.guarnicao}</strong></td>
+              <td>${item.rua}</td>
+              <td>${item.latitude}, ${item.longitude}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </body>
+    </html>
+  `;
+
+    // Abertura e renderização na janela de impressão
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+}
+
 
 document
     .getElementById("btnConsultar")
     .addEventListener(
         "click",
         consultarRastro
+    );
+
+document
+    .getElementById("btnGerarRelatorio")
+    .addEventListener(
+        "click",
+        gerarRelatorio
     );

@@ -18,10 +18,15 @@ const {
     consultarRastro
 } = require("./database");
 
+const {
+    gerarRelatorioOffline,
+} = require("./gerarRelatorio");
+
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(
     express.static(
         path.join(__dirname, "public")
@@ -694,9 +699,13 @@ app.get("/api/rastro", (req, res) => {
         const {
             garrisonName = "",
             inicio,
-            fim
+            fim,
         } = req.query;
 
+        const norte = req.query.norte == 0 ? 69.41409290035348 : Number(req.query.norte);
+        const sul = req.query.sul == 0 ? -79.1602038450183 : Number(req.query.sul);
+        const leste = req.query.leste == 0 ? 95.21181928042624 : Number(req.query.leste);
+        const oeste = req.query.oeste == 0 ? -184.5915951087344 : Number(req.query.oeste);
         if (!inicio || !fim) {
             return res.status(400).json({
                 erro: "Informe inicio e fim."
@@ -707,6 +716,10 @@ app.get("/api/rastro", (req, res) => {
             garrisonName.trim(),
             inicio,
             fim,
+            norte,
+            sul,
+            leste,
+            oeste
 
         );
 
@@ -722,6 +735,35 @@ app.get("/api/rastro", (req, res) => {
 
         console.error(
             "Erro ao consultar rastro:",
+            erro
+        );
+
+        res.status(500).json({
+            erro: "Erro ao consultar o banco."
+        });
+    }
+});
+
+app.post("/api/relatoriopassagens", (req, res) => {
+
+    try {
+
+        const {
+            pontos
+        } = req.body;
+
+        const relatorio = gerarRelatorioOffline(
+            pontos
+        );
+
+        res.json({
+            relatorio
+        });
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao gerar relatório:",
             erro
         );
 

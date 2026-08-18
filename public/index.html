@@ -7,10 +7,9 @@
 
     <title>Rastreamento de Guarnições</title>
 
-    <link
-        rel="stylesheet"
-        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    >
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
 
     <link rel="stylesheet" href="/mapa.css">
 </head>
@@ -26,11 +25,7 @@
                 Guarnição
             </label>
 
-            <input
-                id="garrisonName"
-                type="text"
-                placeholder="Ex.: 1619"
-            >
+            <input id="garrisonName" type="text" placeholder="Ex.: 1619">
         </div>
 
         <div class="campo">
@@ -38,10 +33,7 @@
                 Início
             </label>
 
-            <input
-                id="inicio"
-                type="datetime-local"
-            >
+            <input id="inicio" type="datetime-local">
         </div>
 
         <div class="campo">
@@ -49,14 +41,43 @@
                 Fim
             </label>
 
-            <input
-                id="fim"
-                type="datetime-local"
-            >
+            <input id="fim" type="datetime-local">
+        </div>
+        <div class="campo">
+            <label for="norte">
+                Norte
+            </label>
+
+            <input id="norte" type="number">
+        </div>
+        <div class="campo">
+            <label for="sul">
+                Sul
+            </label>
+
+            <input id="sul" type="number">
+        </div>
+        <div class="campo">
+            <label for="leste">
+                Leste
+            </label>
+
+            <input id="leste" type="number">
+        </div>
+        <div class="campo">
+            <label for="oeste">
+                Oeste
+            </label>
+
+            <input id="oeste" type="number">
         </div>
 
         <button id="btnConsultar">
             Consultar rastro
+        </button>
+
+        <button id="btnGerarRelatorio">
+            Gerar relatório
         </button>
 
         <div id="resultado"></div>
@@ -65,9 +86,10 @@
 
     <div id="map"></div>
 
-    <script
-        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
     </script>
+    <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+
 
     <script src="/mapa.js"></script>
 

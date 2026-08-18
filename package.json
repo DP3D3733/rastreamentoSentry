@@ -11,6 +11,11 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@project-osrm/osrm": "^26.8.0",
+    "@turf/bbox": "^7.4.0",
+    "@turf/distance": "^7.4.0",
+    "@turf/helpers": "^7.4.0",
+    "@turf/nearest-point-on-line": "^7.4.0",
     "archiver": "^7.0.1",
     "axios": "^1.19.0",
     "axios-cookiejar-support": "^7.0.0",
@@ -18,7 +23,10 @@
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "form-data": "^4.0.6",
-    "tough-cookie": "^6.0.2"
+    "osmtogeojson": "^3.0.0-beta.5",
+    "rbush": "^4.0.1",
+    "tough-cookie": "^6.0.2",
+    "xmldom": "^0.6.0"
   },
   "allowScripts": {
     "better-sqlite3@13.0.3": true
