@@ -154,9 +154,11 @@ async function consultarRastro() {
 
         pontos = dados.pontos;
 
-        desenharRastro(
+        const coresGuarnicoes = desenharRastro(
             dados.pontos
         );
+        if (coresGuarnicoes) criarLegenda(coresGuarnicoes);
+
         const atividades =
             detectarAtividades(
                 dados.pontos
@@ -226,6 +228,8 @@ const cores = [
     "#795548"
 ];
 
+
+
 function limparHorariosDoRastro() {
 
     pontosTemporarios.forEach(
@@ -285,7 +289,7 @@ function desenharRastro(pontos) {
 
     let indiceCor = 0;
 
-
+    const coresGuarnicoes = {};
     for (const [nome, pontosGuarnicao] of
         Object.entries(grupos)) {
 
@@ -311,7 +315,7 @@ function desenharRastro(pontos) {
 
         const cor =
             cores[indiceCor % cores.length];
-
+        coresGuarnicoes[nome] = cor;
         indiceCor++;
 
 
@@ -328,6 +332,8 @@ function desenharRastro(pontos) {
                 opacity: 0.8
             }
         ).addTo(map);
+
+
 
 
         rastro.on("click", function (e) {
@@ -451,6 +457,37 @@ function desenharRastro(pontos) {
             }
         );
     }
+
+    return coresGuarnicoes;
+}
+
+const legenda = L.control({ position: 'bottomright' });
+function criarLegenda(coresGuarnicoes) {
+    if (legenda) {
+        map.removeControl(legenda);
+    }
+
+    legenda.onAdd = function () {
+        const div = L.DomUtil.create('div', 'legenda');
+
+        div.innerHTML = '<strong>Guarnições</strong>';
+
+        for (const [garrisonName, cor] of Object.entries(coresGuarnicoes)) {
+            div.innerHTML += `
+            <div class="item-legenda">
+                <span
+                    class="cor-legenda"
+                    style="background:${cor}"
+                ></span>
+                ${garrisonName}
+            </div>
+        `;
+        }
+
+        return div;
+    };
+
+    legenda.addTo(map);
 }
 
 

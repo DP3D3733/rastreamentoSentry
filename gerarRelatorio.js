@@ -111,7 +111,8 @@ function encontrarRuaMaisProximaIndice(pontoGps, treeIndex, maxDistanciaMetros =
                 menorDistancia = snapped.properties.dist;
 
                 if (candidato.feature.properties.name && menorDistancia <= maxDistanciaMetros) {
-                    melhorRua = candidato.feature.properties.name;
+                    const numeroEstimado = candidato.feature.properties.housenumber || candidato.feature.properties['addr:housenumber'] || Math.round(snapped.properties.location) || '';
+                    melhorRua = candidato.feature.properties.name + ' ' + numeroEstimado;
                 }
             }
         } catch (e) {
