@@ -402,9 +402,13 @@ const BACKUP_INTERVAL_HOURS =
 const BACKUP_MAX_FILES =
     Number(process.env.BACKUP_MAX_FILES) || 10;
 
-const BACKUP_PATH =
-    process.env.BACKUP_PATH ||
+const BACKUP_PATH_LOCAL =
+    process.env.BACKUP_PATH_LOCAL ||
     path.join(__dirname, "backup");
+
+const BACKUP_PATH_REDE =
+    process.env.BACKUP_PATH_REDE ||
+    "\\\\pmpa-fs3\\smseg_cggm$\\COMANDO";
 
 
 async function realizarBackup() {
@@ -416,7 +420,7 @@ async function realizarBackup() {
 
     try {
 
-        fs.mkdirSync(BACKUP_PATH, {
+        fs.mkdirSync(BACKUP_PATH_LOCAL, {
             recursive: true
         });
 
@@ -431,12 +435,12 @@ async function realizarBackup() {
             `${String(agora.getSeconds()).padStart(2, "0")}`;
 
         arquivoDbTemporario = path.join(
-            BACKUP_PATH,
+            BACKUP_PATH_LOCAL,
             `rastreamento_${timestamp}.db`
         );
 
         arquivoZip = path.join(
-            BACKUP_PATH,
+            BACKUP_PATH_LOCAL,
             `rastreamento_${timestamp}.zip`
         );
 
@@ -497,6 +501,39 @@ async function realizarBackup() {
 
         });
 
+        try {
+
+            fs.mkdirSync(BACKUP_PATH_REDE, {
+                recursive: true
+            });
+
+            const arquivoZipRede = path.join(
+                BACKUP_PATH_REDE,
+                path.basename(arquivoZip)
+            );
+
+            fs.copyFileSync(
+                arquivoZip,
+                arquivoZipRede
+            );
+
+            console.log(
+                `Backup copiado para rede: ${arquivoZipRede}`
+            );
+
+        } catch (erro) {
+
+            console.error(
+                "Erro ao copiar backup para rede:",
+                erro.message
+            );
+
+            // Não interrompe o backup local
+            console.warn(
+                "Backup local mantido normalmente."
+            );
+        }
+
         // =====================================================
         // 3. Remove o .db temporário
         // =====================================================
@@ -513,7 +550,28 @@ async function realizarBackup() {
         // 4. Remove backups antigos
         // =====================================================
 
-        limparBackupsAntigos();
+        // Limpa backups locais
+        limparBackupsAntigos(
+            BACKUP_PATH_LOCAL,
+            "LOCAL"
+        );
+
+        // Limpa backups da rede
+        try {
+
+            limparBackupsAntigos(
+                BACKUP_PATH_REDE,
+                "REDE"
+            );
+
+        } catch (erro) {
+
+            console.error(
+                "Erro ao limpar backups da rede:",
+                erro.message
+            );
+
+        }
 
         const tamanho =
             fs.statSync(arquivoZip).size;
@@ -566,11 +624,13 @@ async function realizarBackup() {
     }
 }
 
-function limparBackupsAntigos() {
+function limparBackupsAntigos(caminhoBackup, origem) {
 
-    const arquivos = fs.readdirSync(
-        BACKUP_PATH
-    )
+    if (!fs.existsSync(caminhoBackup)) {
+        return;
+    }
+
+    const arquivos = fs.readdirSync(caminhoBackup)
         .filter(nome =>
             /^rastreamento_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.zip$/
                 .test(nome)
@@ -578,7 +638,7 @@ function limparBackupsAntigos() {
         .map(nome => {
 
             const caminho = path.join(
-                BACKUP_PATH,
+                caminhoBackup,
                 nome
             );
 
@@ -587,16 +647,14 @@ function limparBackupsAntigos() {
                 caminho,
                 data: fs.statSync(caminho).mtimeMs
             };
-
         })
         .sort((a, b) =>
             b.data - a.data
         );
 
-    const antigos =
-        arquivos.slice(
-            BACKUP_MAX_FILES
-        );
+    const antigos = arquivos.slice(
+        BACKUP_MAX_FILES
+    );
 
     for (const arquivo of antigos) {
 
@@ -607,18 +665,16 @@ function limparBackupsAntigos() {
             );
 
             console.log(
-                `Backup antigo removido: ${arquivo.nome}`
+                `Backup antigo removido [${origem}]: ${arquivo.nome}`
             );
 
         } catch (erro) {
 
             console.error(
-                `Erro ao remover ${arquivo.nome}:`,
+                `Erro ao remover backup [${origem}] ${arquivo.nome}:`,
                 erro.message
             );
-
         }
-
     }
 }
 
@@ -879,14 +935,14 @@ app.get("/api/backups", (req, res) => {
 
     try {
 
-        if (!fs.existsSync(BACKUP_PATH)) {
+        if (!fs.existsSync(BACKUP_PATH_LOCAL)) {
 
             return res.json([]);
 
         }
 
         const backups = fs.readdirSync(
-            BACKUP_PATH
+            BACKUP_PATH_LOCAL
         )
             .filter(nome =>
                 nome.endsWith(".zip")
@@ -894,7 +950,7 @@ app.get("/api/backups", (req, res) => {
             .map(nome => {
 
                 const caminho = path.join(
-                    BACKUP_PATH,
+                    BACKUP_PATH_LOCAL,
                     nome
                 );
 
@@ -959,7 +1015,7 @@ app.get("/api/backups/download/:arquivo", (req, res) => {
 
         const caminho =
             path.join(
-                BACKUP_PATH,
+                BACKUP_PATH_LOCAL,
                 nomeArquivo
             );
 
