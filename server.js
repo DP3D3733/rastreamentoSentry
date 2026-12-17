@@ -8,9 +8,12 @@ const path = require("path");
 const fs = require("fs");
 const archiver = require("archiver");
 
+
 dotenv.config({
     path: path.join(__dirname, ".env")
 });
+
+const { criarMonitorBAs } = require("./envioBAsTelegram");
 
 const {
     db,
@@ -51,6 +54,26 @@ const sentry = wrapper(
 /* =========================================================
    LOGIN
    ========================================================= */
+async function garantirLoginSentry(forcar = false) {
+    if (loginEmAndamento) {
+        return;
+    }
+
+    if (!forcar) {
+        const cookies = await jar.getCookies("https://sentry.procempa.com.br");
+        if (cookies.length > 0) {
+            return;
+        }
+    }
+
+    loginEmAndamento = true;
+
+    try {
+        await loginSentry();
+    } finally {
+        loginEmAndamento = false;
+    }
+}
 
 async function loginSentry() {
     const username = process.env.SENTRY_USERNAME;
@@ -1050,6 +1073,11 @@ app.get("/api/backups/download/:arquivo", (req, res) => {
 /* =========================================================
    SERVIDOR
    ========================================================= */
+const monitorBAs = criarMonitorBAs({
+    sentry,
+    jar,
+    garantirSessao: () => garantirLoginSentry(true),
+});
 
 app.listen(PORT, async () => {
 
@@ -1057,6 +1085,8 @@ app.listen(PORT, async () => {
     console.log("Servidor de rastreamento iniciado");
     console.log(`http://localhost:${PORT}`);
     console.log("=================================");
+
+    monitorBAs.iniciarPollingMonitorBAs();
 
     iniciar();
 
